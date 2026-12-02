@@ -513,7 +513,12 @@ static void asyncIOCompletion(void* owner, void* parameter, IOReturn status, uin
             HciEventHdr *hdr = (HciEventHdr *)buffer;
             if (valid && ((buffer[0] == 0x0e && bytesTransferred >= 5) || (buffer[0] == 0x0f && bytesTransferred == 6))) {
                 IOSimpleLockLock(leMetaLock);
-                if (asyncOwner->generation == generation) {
+                // HCI_Reset bumps the generation when it is sent, so its own Command Complete arrives on a
+                // read queued before that and would be dropped, leaving no credits until the next event.
+                // That completion always describes the state after the reset: take its credits anyway.
+                bool resetComplete = buffer[0] == 0x0e && bytesTransferred >= 6 &&
+                    buffer[3] == (HCI_OP_RESET & 0xff) && buffer[4] == (HCI_OP_RESET >> 8);
+                if (asyncOwner->generation == generation || resetComplete) {
                     commandCredits = buffer[buffer[0] == 0x0e ? 2 : 3];
                     if (buffer[0] == 0x0e && bytesTransferred == 6 && buffer[3] == 5 && buffer[4] == 0x20)
                         randomAddressError = buffer[5] != 0;
@@ -611,8 +616,10 @@ void CIntelBTPatcher::captureIntelInterruptPipe(void *that, StandardUSB::Endpoin
 {
     if (!device || !descriptor)
         return;
-    // Only capture pipe after IntelBluetoothFirmware has finished loading firmware and published "FirmwareLoaded" property.
-    // During early boot, IntelBluetoothFirmware uses temporary pipes to upload firmware; we must never intercept those.
+    // Only capture pipes of a device IntelBluetoothFirmware has handled: it publishes IntelBTFirmwareGeneration
+    // when it starts and FirmwareLoaded once the firmware runs. Pipes created while the firmware is (re)loading are
+    // captured too, because the interrupt pipe object is kept for the host stack afterwards; the hooks do not act on
+    // it while FirmwareLoaded is false (deviceRequest checks it, and the credit/LE state is reset when the generation changes).
     if (!device->getProperty("IntelBTFirmwareGeneration") && device->getProperty("FirmwareLoaded") != kOSBooleanTrue)
         return;
     const StandardUSB::DeviceDescriptor *deviceDescriptor = device->getDeviceDescriptor();
