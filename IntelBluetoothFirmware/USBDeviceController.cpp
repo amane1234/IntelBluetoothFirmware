@@ -146,7 +146,10 @@ findPipes()
     while ((endpointDescriptor = StandardUSB::getNextEndpointDescriptor(configDescriptor, interfaceDescriptor, endpointDescriptor))) {
         epDirection = StandardUSB::getEndpointDirection(endpointDescriptor);
         epType = StandardUSB::getEndpointType(endpointDescriptor);
+        // A pipe from copyPipe() is retained: keep the first endpoint of each kind and never
+        // overwrite (and so leak) it when the interface lists another one of the same kind.
         if (epDirection == kUSBIn && epType == kUSBInterrupt) {
+            if (m_pInterruptReadPipe) continue;
             XYLog("Found Interrupt endpoint!\n");
             m_pInterruptReadPipe = m_pInterface->copyPipe(StandardUSB::getEndpointAddress(endpointDescriptor));
             if (m_pInterruptReadPipe == NULL) {
@@ -155,6 +158,7 @@ findPipes()
             }
         } else {
             if (epDirection == kUSBOut && epType == kUSBBulk) {
+                if (m_pBulkWritePipe) continue;
                 XYLog("Found Bulk out endpoint!\n");
                 m_pBulkWritePipe = m_pInterface->copyPipe(StandardUSB::getEndpointAddress(endpointDescriptor));
                 if (m_pBulkWritePipe == NULL) {
@@ -163,6 +167,7 @@ findPipes()
                 }
             } else {
                 if (epDirection == kUSBIn && epType == kUSBBulk) {
+                    if (m_pBulkReadPipe) continue;
                     XYLog("Found Bulk in endpoint!\n");
                     m_pBulkReadPipe = m_pInterface->copyPipe(StandardUSB::getEndpointAddress(endpointDescriptor));
                     if (m_pBulkReadPipe == NULL) {
@@ -272,11 +277,13 @@ interruptPipeRead(void *buf, uint32_t capacity, uint32_t *size, uint32_t timeout
         }
         bool expired = !read->done;
         ret = expired ? kIOReturnTimeout : read->status;
-        if (!ret && (!read->transferred || read->transferred > kReadBufferSize ||
+        // A zero-length packet is legal on an interrupt pipe: report it as an empty event (the
+        // callers skip those) instead of failing the whole command.
+        if (!ret && (read->transferred > kReadBufferSize ||
                      (buf && read->transferred > capacity)))
             ret = kIOReturnBadMedia;
         if (!ret) {
-            if (buf)
+            if (buf && read->transferred)
                 memcpy(buf, read->buffer->getBytesNoCopy(), read->transferred);
             if (size)
                 *size = read->transferred;

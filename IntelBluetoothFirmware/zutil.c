@@ -10,7 +10,8 @@
 extern "C" {
     typedef struct z_mem
     {
-        UInt32 alloc_size;
+        UInt64 alloc_size;
+        UInt64 pad;          // keeps data 16-byte aligned for zlib's pointer-bearing structs
         UInt8 data[0];
     } z_mem;
     
@@ -18,7 +19,10 @@ extern "C" {
     {
         void* result = NULL;
         z_mem* zmem = NULL;
-        UInt32 allocSize =  items * size + sizeof(z_mem);
+        UInt64 allocSize64 = (UInt64)items * size + sizeof(z_mem);
+        if (allocSize64 > 0x7fffffffULL)   // also catches items * size overflow
+            return NULL;
+        UInt32 allocSize = (UInt32)allocSize64;
         
         zmem = (z_mem*)IOMallocZero(allocSize);
         
@@ -36,9 +40,8 @@ extern "C" {
         if (!ptr) {
             return;
         }
-        UInt32* skipper = (UInt32 *)ptr - 1;
-        z_mem* zmem = (z_mem*)skipper;
-        IOFree((void*)zmem, zmem->alloc_size);
+        z_mem* zmem = (z_mem*)((UInt8 *)ptr - offsetof(z_mem, data));
+        IOFree((void*)zmem, (vm_size_t)zmem->alloc_size);
     }
 }
 

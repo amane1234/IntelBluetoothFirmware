@@ -14,8 +14,8 @@ OSDefineMetaClassAndStructors(IntelBluetoothOpsGen2, BtIntel)
 bool IntelBluetoothOpsGen2::
 bootloaderSetup(IntelVersion *ver)
 {
-    IntelVersion newVer;
-    IntelBootParams params;
+    IntelVersion newVer {};
+    IntelBootParams params {};
     uint32_t bootParams;
     char ddcname[64];
     

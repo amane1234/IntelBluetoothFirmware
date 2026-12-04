@@ -103,7 +103,10 @@ intelSendHCISync(HciCommandHdr *cmd, void *event, uint32_t eventBufSize, uint32_
             continue;
 
         HciResponse *resp = (HciResponse *)targetBuf;
-        if (*targetSize != 2U + resp->evt.len) return false;
+        if (*targetSize != 2U + resp->evt.len) {
+            XYLog("%s skipping malformed event (size %u, evt 0x%02x)\n", __FUNCTION__, *targetSize, resp->evt.evt);
+            continue;
+        }
         if (resp->evt.evt == HCI_EV_CMD_COMPLETE && *targetSize >= 6 && resp->opcode == cmd->opcode) {
             if (*targetSize >= 6 && resp->data[0] != 0x00) {
                 XYLog("%s cmd 0x%04x failed with HCI status 0x%02x\n", __FUNCTION__, OSSwapLittleToHostInt16(cmd->opcode), resp->data[0]);
@@ -203,6 +206,8 @@ intelSendHCISyncEvent(HciCommandHdr *cmd, void *event, uint32_t eventBufSize, ui
             *size = localSize;
         }
         const uint8_t *bytes = (const uint8_t *)event;
+        if (localSize == 0)
+            continue; // zero-length packet, wait for the real event
         if (localSize < HCI_EVENT_HDR_SIZE || localSize != 2U + bytes[1]) {
             XYLog("%s malformed event (size %u)\n", __FUNCTION__, localSize);
             break;

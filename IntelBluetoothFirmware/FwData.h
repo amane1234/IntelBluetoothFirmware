@@ -50,12 +50,14 @@ static inline bool uncompressFirmware(unsigned char *dest, uint *destLen, unsign
         *bufTooSmall = false;
     }
     
+    memset(&stream, 0, sizeof(stream));
     stream.next_in = source;
     stream.avail_in = sourceLen;
     stream.next_out = dest;
     stream.avail_out = *destLen;
     stream.zalloc = zcalloc;
     stream.zfree = zcfree;
+    stream.opaque = Z_NULL;
     err = inflateInit(&stream);
     if (err != Z_OK) {
         return false;

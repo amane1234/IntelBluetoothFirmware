@@ -94,6 +94,8 @@ bool CIntelBTPatcher::init()
     callbackIBTPatcher = this;
     leMetaLock = IOSimpleLockAlloc();
     if (!leMetaLock) return false;
+    // init() can fail below: free the lock so a failed init does not leak it
+    struct LockGuard { bool ok = false; ~LockGuard() { if (!ok && leMetaLock) { IOSimpleLockFree(leMetaLock); leMetaLock = nullptr; } } } guard;
     do {
         read_random(randomAddressHci + 3, 6);
         randomAddressHci[8] |= 0xc0;
@@ -106,6 +108,7 @@ bool CIntelBTPatcher::init()
         match->release();
         if (!detachNotifier) return false;
     }
+    guard.ok = true;
     if (getKernelVersion() < KernelVersion::Monterey) {
         lilu.onKextLoadForce(&IntelBTPatcher_IOBluetoothInfo, 1,
         [](void *user, KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
@@ -123,7 +126,10 @@ bool CIntelBTPatcher::init()
 void CIntelBTPatcher::free()
 {
     DBGLOG(DRV_NAME, "%s", __PRETTY_FUNCTION__);
-    if (detachNotifier) detachNotifier->remove();
+    if (detachNotifier) {
+        detachNotifier->remove();
+        detachNotifier = nullptr;
+    }
     if (leMetaLock) {
         IOSimpleLockFree(leMetaLock);
         leMetaLock = nullptr;
@@ -623,7 +629,7 @@ void CIntelBTPatcher::captureIntelInterruptPipe(void *that, StandardUSB::Endpoin
     if (!device->getProperty("IntelBTFirmwareGeneration") && device->getProperty("FirmwareLoaded") != kOSBooleanTrue)
         return;
     const StandardUSB::DeviceDescriptor *deviceDescriptor = device->getDeviceDescriptor();
-    if (deviceDescriptor && deviceDescriptor->idVendor == VENDOR_USB_INTEL) {
+    if (deviceDescriptor && USBToHost16(deviceDescriptor->idVendor) == VENDOR_USB_INTEL) {
         uint8_t epType = StandardUSB::getEndpointType(descriptor);
         uint8_t epDir = StandardUSB::getEndpointDirection(descriptor);
         if (epType == kIOUSBEndpointTypeInterrupt && epDir == StandardUSB::kEndpointDescriptorDirectionIn) {
